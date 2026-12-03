@@ -21,18 +21,33 @@ export interface IPolicyParser {
   parse(line: string): string[][] | null;
 }
 
+/**
+ * PolicyField is one field of a policy line and whether it was written in double quotes.
+ */
+export interface PolicyField {
+  value: string;
+  quoted: boolean;
+}
+
 export class BasicCsvParser implements IPolicyParser {
   parse(line: string): string[][] | null {
+    const rows = this.parseFields(line);
+    return rows ? rows.map((row) => row.map((field) => field.value)) : null;
+  }
+
+  parseFields(line: string): PolicyField[][] | null {
     if (!line || line.trimStart().charAt(0) === '#') {
       return null;
     }
 
+    // cast turns each field into a PolicyField, the typings still say string.
     return parse(line, {
       delimiter: ',',
       skip_empty_lines: true,
       trim: true,
       relax_quotes: true,
-    });
+      cast: (value, context): PolicyField => ({ value, quoted: context.quoting }),
+    }) as unknown as PolicyField[][];
   }
 }
 
@@ -44,7 +59,10 @@ export class BracketAwareCsvParser implements IPolicyParser {
   }
 
   parse(line: string): string[][] | null {
-    const rawTokens = this.baseParser.parse(line);
+    const rawTokens =
+      this.baseParser instanceof BasicCsvParser
+        ? this.baseParser.parseFields(line)
+        : this.baseParser.parse(line)?.map((row) => row.map((value) => ({ value, quoted: false })));
     if (!rawTokens || !rawTokens[0]) {
       return null;
     }
@@ -54,10 +72,13 @@ export class BracketAwareCsvParser implements IPolicyParser {
     let currentToken = '';
     let bracketCount = 0;
 
-    for (const token of tokens) {
-      for (const char of token) {
-        if (char === '(') bracketCount++;
-        else if (char === ')') bracketCount--;
+    for (const { value: token, quoted } of tokens) {
+      // A quoted field is one field, so its brackets do not join it with the next fields.
+      if (!quoted) {
+        for (const char of token) {
+          if (char === '(') bracketCount++;
+          else if (char === ')') bracketCount--;
+        }
       }
 
       currentToken += (currentToken ? ',' : '') + token;

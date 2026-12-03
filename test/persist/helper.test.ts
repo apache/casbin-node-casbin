@@ -42,6 +42,9 @@ m = r.sub == p.sub && r.obj == p.obj && r.act == p.act
     `"p","admin",/, "DELETE"`,
     `p,   " admin","/ ", "PATCH"`,
     `p, admin, """quoted""", "a""b"`,
+    `p, admin, "data(", "read)"`,
+    `p, admin, "a(", ")"`,
+    `p, admin, keyMatch(/a, /b), GET`,
   ];
 
   const expectedPolicy = [
@@ -51,6 +54,9 @@ m = r.sub == p.sub && r.obj == p.obj && r.act == p.act
     ['admin', '/', 'DELETE'],
     ['admin', '/', 'PATCH'],
     ['admin', '"quoted"', 'a"b'],
+    ['admin', 'data(', 'read)'],
+    ['admin', 'a(', ')'],
+    ['admin', 'keyMatch(/a,/b)', 'GET'],
   ];
 
   testdata.forEach((n) => {

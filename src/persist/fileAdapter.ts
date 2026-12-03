@@ -99,11 +99,21 @@ export class FileAdapter implements Adapter {
     if (/[\r\n]/.test(value)) {
       throw new Error(`invalid policy field ${JSON.stringify(value)}: line breaks are not allowed`);
     }
-    // If the value contains a comma or a double quote, wrap it in double quotes and escape any existing double quotes
-    if (value.includes(',') || value.includes('"')) {
+    // If the value contains a comma, a double quote or unbalanced brackets, wrap it in double quotes
+    // and escape any existing double quotes. The loader joins unquoted fields until their brackets balance.
+    if (value.includes(',') || value.includes('"') || !this.bracketsBalanced(value)) {
       return `"${value.replace(/"/g, '""')}"`;
     }
     return value;
+  }
+
+  private bracketsBalanced(value: string): boolean {
+    let depth = 0;
+    for (const char of value) {
+      if (char === '(') depth++;
+      else if (char === ')' && --depth < 0) return false;
+    }
+    return depth === 0;
   }
 
   private async savePolicyFile(text: string): Promise<void> {
