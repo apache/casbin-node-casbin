@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { Helper, newModel } from '../../src';
+import { BasicCsvParser, BracketAwareCsvParser, Helper, IPolicyParser, newModel } from '../../src';
 
 test('test Helper.loadPolicyLine', async () => {
   const m = newModel();
@@ -67,4 +67,20 @@ m = r.sub == p.sub && r.obj == p.obj && r.act == p.act
   expect(ast !== null && ast !== undefined).toBe(true);
   expect(ast?.policy?.length === expectedPolicy.length).toBe(true);
   expect(ast?.policy).toEqual(expectedPolicy);
+});
+
+test('BasicCsvParser.parse returns plain string fields', () => {
+  const parser = new BasicCsvParser();
+  expect(parser.parse('p, admin, "data(", read')).toEqual([['p', 'admin', 'data(', 'read']]);
+  expect(parser.parse('# comment')).toBeNull();
+});
+
+test('BracketAwareCsvParser joins brackets from a custom base parser', () => {
+  // A custom parser does not tell which fields were quoted, so every field counts its brackets.
+  const custom: IPolicyParser = {
+    parse: (line) => (line ? [line.split(';').map((field) => field.trim())] : null),
+  };
+  const parser = new BracketAwareCsvParser(custom);
+  expect(parser.parse('p; admin; keyMatch(/a; /b); GET')).toEqual([['p', 'admin', 'keyMatch(/a,/b)', 'GET']]);
+  expect(parser.parse('')).toBeNull();
 });
