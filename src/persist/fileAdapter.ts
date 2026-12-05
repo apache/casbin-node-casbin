@@ -99,8 +99,10 @@ export class FileAdapter implements Adapter {
     if (/[\r\n]/.test(value)) {
       throw new Error(`invalid policy field ${JSON.stringify(value)}: line breaks are not allowed`);
     }
-    // If the value contains a comma or a double quote, wrap it in double quotes and escape any existing double quotes
-    if (value.includes(',') || value.includes('"')) {
+    // The loader joins an unquoted field with the next ones until its brackets balance,
+    // so a field with unbalanced brackets is quoted like one with a comma or a double quote.
+    const unbalanced = value.split('(').length !== value.split(')').length;
+    if (value.includes(',') || value.includes('"') || unbalanced) {
       return `"${value.replace(/"/g, '""')}"`;
     }
     return value;

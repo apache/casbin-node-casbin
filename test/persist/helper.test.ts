@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { Helper, newModel } from '../../src';
+import { BasicCsvParser, BracketAwareCsvParser, Helper, IPolicyParser, newModel } from '../../src';
 
 test('test Helper.loadPolicyLine', async () => {
   const m = newModel();
@@ -42,6 +42,9 @@ m = r.sub == p.sub && r.obj == p.obj && r.act == p.act
     `"p","admin",/, "DELETE"`,
     `p,   " admin","/ ", "PATCH"`,
     `p, admin, """quoted""", "a""b"`,
+    `p, admin, "data(", "read)"`,
+    `p, admin, "a(", ")"`,
+    `p, admin, keyMatch(/a, /b), GET`,
   ];
 
   const expectedPolicy = [
@@ -51,6 +54,9 @@ m = r.sub == p.sub && r.obj == p.obj && r.act == p.act
     ['admin', '/', 'DELETE'],
     ['admin', '/', 'PATCH'],
     ['admin', '"quoted"', 'a"b'],
+    ['admin', 'data(', 'read)'],
+    ['admin', 'a(', ')'],
+    ['admin', 'keyMatch(/a,/b)', 'GET'],
   ];
 
   testdata.forEach((n) => {
@@ -61,4 +67,20 @@ m = r.sub == p.sub && r.obj == p.obj && r.act == p.act
   expect(ast !== null && ast !== undefined).toBe(true);
   expect(ast?.policy?.length === expectedPolicy.length).toBe(true);
   expect(ast?.policy).toEqual(expectedPolicy);
+});
+
+test('BracketAwareCsvParser counts brackets of every field from a custom parser', () => {
+  const custom: IPolicyParser = {
+    parse: (line) => (line ? [line.split(';').map((field) => field.trim())] : null),
+  };
+  expect(new BracketAwareCsvParser(custom).parse('p; admin; keyMatch(/a; /b); GET')).toEqual([['p', 'admin', 'keyMatch(/a,/b)', 'GET']]);
+
+  class UpperCaseParser extends BasicCsvParser {
+    parse(line: string): string[][] | null {
+      return super.parse(line.toUpperCase());
+    }
+  }
+  expect(new BracketAwareCsvParser(new UpperCaseParser()).parse('p, admin, "keyMatch(/a, /b)"')).toEqual([
+    ['P', 'ADMIN', 'KEYMATCH(/A, /B)'],
+  ]);
 });

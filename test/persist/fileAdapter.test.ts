@@ -73,6 +73,27 @@ test('savePolicy keeps the double quotes of a field', async () => {
   ]);
 });
 
+test('savePolicy keeps fields with unbalanced brackets', async () => {
+  const files = new Map<string, string>([['policy.csv', '']]);
+  const e = await newEnforcer(newModel(modelText), new FileAdapter('policy.csv', memoryFileSystem(files)));
+  await e.addPolicy('alice', 'data(', 'read');
+  await e.addPolicy('bob', 'a)', '(b');
+  await e.addPolicy('dave', 'keyMatch(/a/:id)', 'read');
+  await e.addPolicy('erin', 'a)(b', 'read');
+  await e.addGroupingPolicy('carol', ':)');
+  await e.savePolicy();
+  expect(files.get('policy.csv')).toContain('p, dave, keyMatch(/a/:id), read');
+
+  const e2 = await newEnforcer(newModel(modelText), new FileAdapter('policy.csv', memoryFileSystem(files)));
+  expect(await e2.getPolicy()).toEqual([
+    ['alice', 'data(', 'read'],
+    ['bob', 'a)', '(b'],
+    ['dave', 'keyMatch(/a/:id)', 'read'],
+    ['erin', 'a)(b', 'read'],
+  ]);
+  expect(await e2.getGroupingPolicy()).toEqual([['carol', ':)']]);
+});
+
 test('savePolicy rejects fields with line breaks', async () => {
   const files = new Map<string, string>([['policy.csv', 'p, alice, data1, read']]);
   const e = await newEnforcer(newModel(modelText), new FileAdapter('policy.csv', memoryFileSystem(files)));

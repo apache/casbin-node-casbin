@@ -21,18 +21,32 @@ export interface IPolicyParser {
   parse(line: string): string[][] | null;
 }
 
+// parseCsvLine parses a policy line as CSV. quoted[i] tells whether field i of the first row was in double quotes.
+function parseCsvLine(line: string): { rows: string[][]; quoted: boolean[] } | null {
+  if (!line || line.trimStart().charAt(0) === '#') {
+    return null;
+  }
+
+  const quoted: boolean[] = [];
+  const rows = parse(line, {
+    delimiter: ',',
+    skip_empty_lines: true,
+    trim: true,
+    relax_quotes: true,
+    cast: (value, context) => {
+      if (context.records === 0) {
+        quoted[context.index] = context.quoting;
+      }
+      return value;
+    },
+  });
+  return { rows, quoted };
+}
+
 export class BasicCsvParser implements IPolicyParser {
   parse(line: string): string[][] | null {
-    if (!line || line.trimStart().charAt(0) === '#') {
-      return null;
-    }
-
-    return parse(line, {
-      delimiter: ',',
-      skip_empty_lines: true,
-      trim: true,
-      relax_quotes: true,
-    });
+    const parsed = parseCsvLine(line);
+    return parsed ? parsed.rows : null;
   }
 }
 
@@ -44,7 +58,16 @@ export class BracketAwareCsvParser implements IPolicyParser {
   }
 
   parse(line: string): string[][] | null {
-    const rawTokens = this.baseParser.parse(line);
+    let rawTokens: string[][] | null;
+    let quoted: boolean[] = [];
+    // Only the built-in CSV parsing tells which fields were quoted.
+    if (this.baseParser.parse === BasicCsvParser.prototype.parse) {
+      const parsed = parseCsvLine(line);
+      rawTokens = parsed ? parsed.rows : null;
+      quoted = parsed ? parsed.quoted : [];
+    } else {
+      rawTokens = this.baseParser.parse(line);
+    }
     if (!rawTokens || !rawTokens[0]) {
       return null;
     }
@@ -54,10 +77,13 @@ export class BracketAwareCsvParser implements IPolicyParser {
     let currentToken = '';
     let bracketCount = 0;
 
-    for (const token of tokens) {
-      for (const char of token) {
-        if (char === '(') bracketCount++;
-        else if (char === ')') bracketCount--;
+    tokens.forEach((token, i) => {
+      // A quoted field is a whole field, so its brackets never join it with the next fields.
+      if (!quoted[i]) {
+        for (const char of token) {
+          if (char === '(') bracketCount++;
+          else if (char === ')') bracketCount--;
+        }
       }
 
       currentToken += (currentToken ? ',' : '') + token;
@@ -66,7 +92,7 @@ export class BracketAwareCsvParser implements IPolicyParser {
         processedTokens.push(currentToken);
         currentToken = '';
       }
-    }
+    });
 
     if (bracketCount !== 0) {
       throw new Error(`Unmatched brackets in policy line: ${line}`);
