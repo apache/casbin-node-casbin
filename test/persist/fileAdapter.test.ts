@@ -15,7 +15,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { FileAdapter, FileSystem, newEnforcer, newModel } from '../../src';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { DefaultFilteredAdapter, FileAdapter, FileSystem, Filter, newEnforcer, newModel } from '../../src';
 
 const modelText = `[request_definition]
 r = sub, obj, act
@@ -103,4 +106,25 @@ test('savePolicy rejects fields with line breaks', async () => {
   await e.addGroupingPolicy('bob', 'admin\r\ng, eve');
   await expect(e.savePolicy()).rejects.toThrow();
   expect(files.get('policy.csv')).toEqual('p, alice, data1, read');
+});
+
+test('loadFilteredPolicy keeps the rules that match the filter', async () => {
+  const file = path.join(os.tmpdir(), `casbin_node_filter_${process.pid}.csv`);
+  fs.writeFileSync(file, 'p, alice, data1, read\np, bob, data2, write\np, "bob, jr", data3, read\ng, bob, alice\ng, carol, admin\n');
+  try {
+    const e = await newEnforcer(newModel(modelText), new DefaultFilteredAdapter(file));
+    const filter = new Filter();
+    filter.p = ['bob'];
+    filter.g = ['', 'admin'];
+    await e.loadFilteredPolicy(filter);
+    expect(await e.getPolicy()).toEqual([['bob', 'data2', 'write']]);
+    expect(await e.getGroupingPolicy()).toEqual([['carol', 'admin']]);
+
+    filter.p = ['bob, jr'];
+    filter.g = [];
+    await e.loadFilteredPolicy(filter);
+    expect(await e.getPolicy()).toEqual([['bob, jr', 'data3', 'read']]);
+  } finally {
+    fs.unlinkSync(file);
+  }
 });

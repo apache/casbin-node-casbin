@@ -17,7 +17,7 @@
 import { FilteredAdapter } from './filteredAdapter';
 import { Model } from '../model';
 import { FileAdapter } from './fileAdapter';
-import { Helper } from './helper';
+import { BracketAwareCsvParser, Helper } from './helper';
 import { readFile } from '../util';
 
 export class Filter {
@@ -26,6 +26,7 @@ export class Filter {
 }
 
 export class DefaultFilteredAdapter extends FileAdapter implements FilteredAdapter {
+  private static readonly parser = new BracketAwareCsvParser();
   private filtered: boolean;
 
   constructor(filePath: string) {
@@ -80,10 +81,12 @@ export class DefaultFilteredAdapter extends FileAdapter implements FilteredAdapt
     if (!filter) {
       return false;
     }
-    const p = line.split(',');
-    if (p.length === 0) {
+    // Parse the line as loadPolicyLine does, so quoted fields with commas are compared whole.
+    const tokens = DefaultFilteredAdapter.parser.parse(line);
+    if (!tokens || !tokens[0] || tokens[0].length === 0) {
       return true;
     }
+    const p = tokens[0];
     let filterSlice: string[] = [];
     switch (p[0].trim()) {
       case 'p':
@@ -103,7 +106,7 @@ export class DefaultFilteredAdapter extends FileAdapter implements FilteredAdapt
     }
     let skipLine = false;
     for (let i = 0; i < filter.length; i++) {
-      if (filter[i] && filter[i] !== filter[i + 1]) {
+      if (filter[i] && filter[i].trim() !== line[i + 1].trim()) {
         skipLine = true;
         break;
       }
