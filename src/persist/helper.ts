@@ -134,7 +134,14 @@ export class PolicyLoader {
     // The CSV parser has already removed the quotes and turned "" into "
     const values = tokens[0].slice(1).map((v) => v.trim());
 
+    const counts = policy.ruleCounts();
+    const ruleKey = JSON.stringify(values);
+    if (counts.has(ruleKey)) {
+      return; // skip duplicated policy
+    }
     policy.policy.push(values);
+    counts.set(ruleKey, 1);
+    policy.commitRuleCounts(counts);
   }
 }
 

@@ -128,3 +128,28 @@ test('loadFilteredPolicy keeps the rules that match the filter', async () => {
     fs.unlinkSync(file);
   }
 });
+
+test('loadPolicy skips duplicate rules', async () => {
+  const text = 'p, alice, data1, read\np, bob, data2, write\np, alice, data1, read\ng, bob, alice\ng, bob, alice\n';
+  const files = new Map<string, string>([['policy.csv', text]]);
+  const e = await newEnforcer(newModel(modelText), new FileAdapter('policy.csv', memoryFileSystem(files)));
+  expect(await e.getPolicy()).toEqual([
+    ['alice', 'data1', 'read'],
+    ['bob', 'data2', 'write'],
+  ]);
+  expect(await e.getGroupingPolicy()).toEqual([['bob', 'alice']]);
+  await expect(e.removePolicy('alice', 'data1', 'read')).resolves.toBe(true);
+  await expect(e.enforce('alice', 'data1', 'read')).resolves.toBe(false);
+
+  const file = path.join(os.tmpdir(), `casbin_node_duplicates_${process.pid}.csv`);
+  fs.writeFileSync(file, text);
+  try {
+    const fe = await newEnforcer(newModel(modelText), new DefaultFilteredAdapter(file));
+    const filter = new Filter();
+    filter.p = ['alice'];
+    await fe.loadFilteredPolicy(filter);
+    expect(await fe.getPolicy()).toEqual([['alice', 'data1', 'read']]);
+  } finally {
+    fs.unlinkSync(file);
+  }
+});
