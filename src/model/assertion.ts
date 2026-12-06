@@ -18,6 +18,15 @@
 import * as rbac from '../rbac';
 import { logPrint } from '../log';
 import { PolicyOp } from './model';
+import * as util from '../util';
+
+// ruleKey returns the key of a rule in the rule index, or undefined when the rule is not an array of strings.
+export function ruleKey(rule: string[]): string | undefined {
+  if (!Array.isArray(rule) || !rule.every((value) => typeof value === 'string')) {
+    return undefined;
+  }
+  return JSON.stringify(rule);
+}
 
 // Assertion represents an expression in a section of the model.
 // For example: r = sub, obj, act
@@ -29,6 +38,7 @@ export class Assertion {
   public policy: string[][];
   public rm: rbac.RoleManager;
   public fieldIndexMap: Map<string, number>;
+  private ruleIndex?: { policy: string[][]; length: number; counts: Map<string, number> };
 
   /**
    * constructor is the constructor for Assertion.
@@ -41,6 +51,34 @@ export class Assertion {
     this.policy = [];
     this.rm = new rbac.DefaultRoleManager(10);
     this.fieldIndexMap = new Map<string, number>();
+  }
+
+  // ruleCounts returns how many times each rule occurs in policy, rebuilt when policy was replaced or resized.
+  public ruleCounts(): Map<string, number> {
+    const index = this.ruleIndex;
+    if (index && index.policy === this.policy && index.length === this.policy.length) {
+      return index.counts;
+    }
+    const counts = new Map<string, number>();
+    for (const rule of this.policy) {
+      const key = JSON.stringify(rule);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    this.commitRuleCounts(counts);
+    return counts;
+  }
+
+  // commitRuleCounts records counts as the rule index of the current policy.
+  public commitRuleCounts(counts: Map<string, number>): void {
+    this.ruleIndex = { policy: this.policy, length: this.policy.length, counts };
+  }
+
+  public hasRule(rule: string[]): boolean {
+    const key = ruleKey(rule);
+    if (key === undefined) {
+      return this.policy.some((n: string[]) => util.arrayEquals(n, rule));
+    }
+    return this.ruleCounts().has(key);
   }
 
   public async buildIncrementalRoleLinks(rm: rbac.RoleManager, op: PolicyOp, rules: string[][]): Promise<void> {

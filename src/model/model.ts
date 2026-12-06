@@ -18,7 +18,7 @@
 import * as rbac from '../rbac';
 import * as util from '../util';
 import { Config, ConfigInterface } from '../config';
-import { Assertion } from './assertion';
+import { Assertion, ruleKey } from './assertion';
 import { getLogger, logPrint } from '../log';
 import { DefaultRoleManager } from '../rbac';
 import { EffectExpress, FieldIndex } from '../constants';
@@ -239,7 +239,7 @@ export class Model {
     if (!ast) {
       return false;
     }
-    return ast.policy.some((n: string[]) => util.arrayEquals(n, rule));
+    return ast.hasRule(rule);
   }
 
   // addPolicy adds a policy rule to the model.
@@ -250,6 +250,7 @@ export class Model {
         return false;
       }
 
+      const counts = ast.ruleCounts();
       const policy = ast.policy;
       const tokens = ast.tokens;
 
@@ -267,6 +268,9 @@ export class Model {
       } else {
         policy.push(rule);
       }
+      const ruleIndexKey = JSON.stringify(rule);
+      counts.set(ruleIndexKey, (counts.get(ruleIndexKey) ?? 0) + 1);
+      ast.commitRuleCounts(counts);
       return true;
     }
 
@@ -293,7 +297,13 @@ export class Model {
         this.addPolicy(sec, ptype, rule);
       });
     } else {
+      const counts = ast.ruleCounts();
       ast.policy = ast.policy.concat(rules);
+      for (const rule of rules) {
+        const key = JSON.stringify(rule);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      ast.commitRuleCounts(counts);
     }
 
     return [true, rules];
@@ -306,6 +316,9 @@ export class Model {
       return false;
     }
 
+    if (!ast.hasRule(oldRule)) {
+      return false;
+    }
     const index = ast.policy.findIndex((r) => util.arrayEquals(r, oldRule));
     if (index === -1) {
       return false;
@@ -313,17 +326,22 @@ export class Model {
 
     const priorityIndex = ast.tokens.indexOf(`${ptype}_priority`);
 
-    if (priorityIndex !== -1) {
-      if (oldRule[priorityIndex] === newRule[priorityIndex]) {
-        ast.policy[index] = newRule;
-      } else {
-        // this.removePolicy(sec, ptype, oldRule);
-        // this.addPolicy(sec, ptype, newRule);
-        throw new Error('new rule should have the same priority with old rule.');
-      }
-    } else {
-      ast.policy[index] = newRule;
+    if (priorityIndex !== -1 && oldRule[priorityIndex] !== newRule[priorityIndex]) {
+      throw new Error('new rule should have the same priority with old rule.');
     }
+
+    const counts = ast.ruleCounts();
+    const oldKey = JSON.stringify(ast.policy[index]);
+    const oldCount = counts.get(oldKey) ?? 0;
+    if (oldCount <= 1) {
+      counts.delete(oldKey);
+    } else {
+      counts.set(oldKey, oldCount - 1);
+    }
+    ast.policy[index] = newRule;
+    const newKey = JSON.stringify(newRule);
+    counts.set(newKey, (counts.get(newKey) ?? 0) + 1);
+    ast.commitRuleCounts(counts);
 
     return true;
   }
@@ -335,7 +353,24 @@ export class Model {
       if (!ast) {
         return false;
       }
-      ast.policy = ast.policy.filter((r) => !util.arrayEquals(rule, r));
+      const counts = ast.ruleCounts();
+      const ruleIndexKey = ruleKey(rule);
+      if (ruleIndexKey !== undefined && counts.get(ruleIndexKey) === 1) {
+        ast.policy.splice(
+          ast.policy.findIndex((r) => util.arrayEquals(rule, r)),
+          1
+        );
+        counts.delete(ruleIndexKey);
+      } else {
+        ast.policy = ast.policy.filter((r) => {
+          if (!util.arrayEquals(rule, r)) {
+            return true;
+          }
+          counts.delete(JSON.stringify(r));
+          return false;
+        });
+      }
+      ast.commitRuleCounts(counts);
       return true;
     }
 
@@ -356,15 +391,42 @@ export class Model {
       }
     }
 
-    for (const rule of rules) {
-      ast.policy = ast.policy.filter((r: string[]) => {
-        const equals = util.arrayEquals(rule, r);
-        if (equals) {
-          effects.push(r);
-        }
-        return !equals;
-      });
+    if (rules.some((rule) => ruleKey(rule) === undefined)) {
+      for (const rule of rules) {
+        ast.policy = ast.policy.filter((r: string[]) => {
+          const equals = util.arrayEquals(rule, r);
+          if (equals) {
+            effects.push(r);
+          }
+          return !equals;
+        });
+      }
+      return [true, effects];
     }
+
+    const counts = ast.ruleCounts();
+    const removed = new Map<string, string[][]>();
+    for (const rule of rules) {
+      removed.set(JSON.stringify(rule), []);
+    }
+    ast.policy = ast.policy.filter((r: string[]) => {
+      const matches = removed.get(JSON.stringify(r));
+      if (matches === undefined) {
+        return true;
+      }
+      matches.push(r);
+      return false;
+    });
+    for (const rule of rules) {
+      const key = JSON.stringify(rule);
+      const matches = removed.get(key);
+      if (matches) {
+        effects.push(...matches);
+        removed.delete(key);
+        counts.delete(key);
+      }
+    }
+    ast.commitRuleCounts(counts);
 
     return [true, effects];
   }
