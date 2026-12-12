@@ -223,6 +223,22 @@ export class Model {
     });
   }
 
+  // snapshotPolicy saves the current rules and returns a function that puts them back.
+  public snapshotPolicy(): () => void {
+    const saved: [Assertion, string[][]][] = [];
+    this.model.forEach((value, key) => {
+      if (key === 'p' || key === 'g') {
+        value.forEach((ast) => saved.push([ast, ast.policy.slice()]));
+      }
+    });
+    return () => {
+      for (const [ast, policy] of saved) {
+        ast.policy = policy;
+        ast.policyVersion++;
+      }
+    };
+  }
+
   // getPolicy gets all rules in a policy.
   public getPolicy(sec: string, key: string): string[][] {
     const policy: string[][] = [];

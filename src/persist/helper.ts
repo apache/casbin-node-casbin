@@ -119,6 +119,9 @@ export class PolicyLoader {
     if (key.startsWith('"') && key.endsWith('"')) {
       key = key.slice(1, -1);
     }
+    if (!key) {
+      throw new Error(`invalid policy rule ${JSON.stringify(line)}: missing policy type`);
+    }
 
     const sec = key.substring(0, 1);
     const item = model.model.get(sec);

@@ -341,11 +341,17 @@ export class CoreEnforcer {
    * loadPolicy reloads the policy from file/database.
    */
   public async loadPolicy(): Promise<void> {
-    this.model.clearPolicy();
-    await this.adapter.loadPolicy(this.model);
+    const restore = this.model.snapshotPolicy();
+    try {
+      this.model.clearPolicy();
+      await this.adapter.loadPolicy(this.model);
 
-    this.sortPolicies();
-    this.model.sortPoliciesBySubjectHierarchy();
+      this.sortPolicies();
+      this.model.sortPoliciesBySubjectHierarchy();
+    } catch (e) {
+      restore();
+      throw e;
+    }
 
     if (this.autoBuildRoleLinks) {
       await this.buildRoleLinksInternal();
@@ -360,12 +366,18 @@ export class CoreEnforcer {
    */
   // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
   public async loadFilteredPolicy(filter: any): Promise<boolean> {
-    this.model.clearPolicy();
+    const restore = this.model.snapshotPolicy();
+    try {
+      this.model.clearPolicy();
 
-    this.sortPolicies();
-    this.model.sortPoliciesBySubjectHierarchy();
+      this.sortPolicies();
+      this.model.sortPoliciesBySubjectHierarchy();
 
-    return this.loadIncrementalFilteredPolicy(filter);
+      return await this.loadIncrementalFilteredPolicy(filter);
+    } catch (e) {
+      restore();
+      throw e;
+    }
   }
 
   /**
@@ -375,13 +387,18 @@ export class CoreEnforcer {
    */
   // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
   public async loadIncrementalFilteredPolicy(filter: any): Promise<boolean> {
-    if ('isFiltered' in this.adapter) {
-      await this.adapter.loadFilteredPolicy(this.model, filter);
-    } else {
+    if (!('isFiltered' in this.adapter)) {
       throw new Error('filtered policies are not supported by this adapter');
     }
 
-    this.sortPolicies();
+    const restore = this.model.snapshotPolicy();
+    try {
+      await this.adapter.loadFilteredPolicy(this.model, filter);
+      this.sortPolicies();
+    } catch (e) {
+      restore();
+      throw e;
+    }
 
     if (this.autoBuildRoleLinks) {
       await this.buildRoleLinksInternal();

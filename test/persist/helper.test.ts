@@ -84,3 +84,25 @@ test('BracketAwareCsvParser counts brackets of every field from a custom parser'
     ['P', 'ADMIN', 'KEYMATCH(/A, /B)'],
   ]);
 });
+
+test('Helper.loadPolicyLine rejects a rule without a policy type', () => {
+  const m = newModel();
+  m.loadModelFromText(`
+[request_definition]
+r = sub, obj, act
+
+[policy_definition]
+p = sub, obj, act
+
+[policy_effect]
+e = some(where (p.eft == allow))
+
+[matchers]
+m = r.sub == p.sub && r.obj == p.obj && r.act == p.act
+  `);
+
+  expect(() => Helper.loadPolicyLine(', bob, data2, write', m)).toThrow('missing policy type');
+  expect(() => Helper.loadPolicyLine('"", bob, data2, write', m)).toThrow('missing policy type');
+  Helper.loadPolicyLine('   ', m);
+  expect(m.model.get('p')?.get('p')?.policy).toEqual([]);
+});

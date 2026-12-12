@@ -153,3 +153,38 @@ test('loadPolicy skips duplicate rules', async () => {
     fs.unlinkSync(file);
   }
 });
+
+test('loadPolicy rejects a rule without a policy type and keeps the previous rules', async () => {
+  const files = new Map<string, string>([['policy.csv', 'p, alice, data1, read\ng, bob, admin\np, admin, data2, write']]);
+  const e = await newEnforcer(newModel(modelText), new FileAdapter('policy.csv', memoryFileSystem(files)));
+
+  files.set('policy.csv', 'p, carol, data3, read\n, bob, data2, write');
+  await expect(e.loadPolicy()).rejects.toThrow('missing policy type');
+  expect(await e.getPolicy()).toEqual([
+    ['alice', 'data1', 'read'],
+    ['admin', 'data2', 'write'],
+  ]);
+  expect(await e.getGroupingPolicy()).toEqual([['bob', 'admin']]);
+  await expect(e.enforce('bob', 'data2', 'write')).resolves.toBe(true);
+  await expect(e.enforce('carol', 'data3', 'read')).resolves.toBe(false);
+
+  await expect(newEnforcer(newModel(modelText), new FileAdapter('policy.csv', memoryFileSystem(files)))).rejects.toThrow(
+    'missing policy type'
+  );
+});
+
+test('loadFilteredPolicy keeps the previous rules when loading fails', async () => {
+  const file = path.join(os.tmpdir(), `casbin_node_filter_fail_${process.pid}.csv`);
+  fs.writeFileSync(file, 'p, alice, data1, read\n');
+  try {
+    const e = await newEnforcer(newModel(modelText), new DefaultFilteredAdapter(file));
+
+    fs.writeFileSync(file, 'p, carol, data3, read\n, bob, data2, write\n');
+    const filter = new Filter();
+    filter.p = ['carol'];
+    await expect(e.loadFilteredPolicy(filter)).rejects.toThrow('missing policy type');
+    expect(await e.getPolicy()).toEqual([['alice', 'data1', 'read']]);
+  } finally {
+    fs.unlinkSync(file);
+  }
+});
