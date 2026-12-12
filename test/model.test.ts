@@ -479,3 +479,42 @@ test('InOperatorPrecedence', async () => {
   await expect(run('r.sub == p.sub || r.obj.Name in ["a"]', 'guest', { Name: 'a' })).resolves.toBe(true);
   await expect(run('r.sub == p.sub || r.obj.Name in ["a"]', 'guest', { Name: 'b' })).resolves.toBe(false);
 });
+
+test('getSubjectHierarchyMap', () => {
+  const m = newModel();
+  const levels = m.getSubjectHierarchyMap([
+    ['admin', 'root', 'domain1'],
+    ['alice', 'admin'],
+    ['alice', 'editor'],
+    ['editor', 'admin'],
+    ['r1', 'r2'],
+    ['r2', 'r1'],
+  ]);
+
+  // The domain of one rule must not carry over to rules without a domain.
+  expect(levels.get(m.getNameWithDomain('domain1', 'admin'))).toBe(10);
+  expect(levels.get(m.getNameWithDomain('', 'admin'))).toBe(0);
+  // A subject with several parents is placed below the deepest of them.
+  expect(levels.get(m.getNameWithDomain('', 'editor'))).toBe(10);
+  expect(levels.get(m.getNameWithDomain('', 'alice'))).toBe(20);
+  expect(levels.has(m.getNameWithDomain('', 'r1'))).toBe(true);
+  expect(levels.has(m.getNameWithDomain('', 'r2'))).toBe(true);
+});
+
+test('getSubjectHierarchyMap uses the role fields of g', async () => {
+  const m = newModel();
+  m.addDef('r', 'r', 'obj, sub, act');
+  m.addDef('p', 'p', 'obj, sub, act, eft');
+  m.addDef('g', 'g', '_, _');
+  m.addDef('e', 'e', 'subjectPriority(p_eft) || deny');
+  m.addDef('m', 'm', 'r_obj == p_obj && g(r_sub, p_sub) && r_act == p_act');
+  const e = await newEnforcer(
+    m,
+    new StringAdapter(`
+p, data1, editor, read, deny
+p, data1, alice, read, allow
+g, alice, editor
+`)
+  );
+  await expect(e.enforce('data1', 'alice', 'read')).resolves.toBe(true);
+});

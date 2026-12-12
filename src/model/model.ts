@@ -622,45 +622,52 @@ export class Model {
       return subjectHierarchyMap;
     }
 
-    const policyMap = new Map<string, string>();
-    let domain = defaultDomain;
-
+    const parentMap = new Map<string, string[]>();
+    const subjects = new Set<string>();
     groupPolicies.forEach((policy) => {
-      if (policy.length !== 2) domain = policy[this.getFieldIndex('p', FieldIndex.Domain)];
-      const child = this.getNameWithDomain(domain, policy[this.getFieldIndex('p', FieldIndex.Subject)]);
-      const parent = this.getNameWithDomain(domain, policy[this.getFieldIndex('p', FieldIndex.Object)]);
-      policyMap.set(child, parent);
-      if (!subjectHierarchyMap.has(child)) {
-        subjectHierarchyMap.set(child, 0);
+      const domain = policy.length !== 2 ? policy[2] : defaultDomain;
+      const child = this.getNameWithDomain(domain, policy[0]);
+      const parent = this.getNameWithDomain(domain, policy[1]);
+      const parents = parentMap.get(child);
+      if (parents) {
+        parents.push(parent);
+      } else {
+        parentMap.set(child, [parent]);
       }
-      if (!subjectHierarchyMap.has(parent)) {
-        subjectHierarchyMap.set(parent, 0);
-      }
-      subjectHierarchyMap.set(child, 1);
+      subjects.add(child);
+      subjects.add(parent);
     });
 
-    const set = new Set<string>();
-    subjectHierarchyMap.forEach((_, key) => {
-      if (subjectHierarchyMap.get(key) !== 0) set.add(key);
-    });
-    while (set.size !== 0) {
-      for (const child of set.values()) {
-        this.findHierarchy(policyMap, subjectHierarchyMap, set, child);
-      }
-    }
+    const visiting = new Set<string>();
+    subjects.forEach((subject) => this.findHierarchy(parentMap, subjectHierarchyMap, visiting, subject));
     return subjectHierarchyMap;
   }
 
-  findHierarchy(policyMap: Map<string, string>, subjectHierarchyMap: Map<string, number>, set: Set<string>, child: string): void {
-    set.delete(child);
-    // eslint-disable-next-line
-    const parent = policyMap.get(child)!;
-
-    if (set.has(parent)) {
-      this.findHierarchy(policyMap, subjectHierarchyMap, set, parent);
+  // findHierarchy returns the level of a subject: 0 for a subject without parents, otherwise 10 more than its
+  // deepest parent. A parent that leads back to the subject through a cycle is ignored.
+  findHierarchy(
+    parentMap: Map<string, string[]>,
+    subjectHierarchyMap: Map<string, number>,
+    visiting: Set<string>,
+    subject: string
+  ): number {
+    const level = subjectHierarchyMap.get(subject);
+    if (level !== undefined) {
+      return level;
     }
-    // eslint-disable-next-line
-    subjectHierarchyMap.set(child, subjectHierarchyMap.get(parent)! + 10);
+    let result = 0;
+    const parents = parentMap.get(subject);
+    if (parents && !visiting.has(subject)) {
+      visiting.add(subject);
+      for (const parent of parents) {
+        if (!visiting.has(parent)) {
+          result = Math.max(result, this.findHierarchy(parentMap, subjectHierarchyMap, visiting, parent) + 10);
+        }
+      }
+      visiting.delete(subject);
+    }
+    subjectHierarchyMap.set(subject, result);
+    return result;
   }
 
   /**
