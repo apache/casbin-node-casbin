@@ -217,6 +217,7 @@ export class Model {
       if (key === 'p' || key === 'g') {
         value.forEach((ast) => {
           ast.policy = [];
+          ast.policyVersion++;
         });
       }
     });
@@ -401,6 +402,7 @@ export class Model {
           return !equals;
         });
       }
+      ast.policyVersion++;
       return [true, effects];
     }
 
@@ -488,6 +490,7 @@ export class Model {
 
     if (effects.length !== 0) {
       ast.policy = res;
+      ast.policyVersion++;
     }
 
     return [bool, effects];
@@ -606,6 +609,7 @@ export class Model {
         const priorityB = subjectHierarchyMap.get(this.getNameWithDomain(domainB, policyB[subIndex])) ?? 0;
         return priorityB - priorityA;
       });
+      assertion.policyVersion++;
     });
   }
 

@@ -38,7 +38,10 @@ export class Assertion {
   public policy: string[][];
   public rm: rbac.RoleManager;
   public fieldIndexMap: Map<string, number>;
+  // policyVersion changes whenever rules are added to, removed from, replaced in or reordered in policy.
+  public policyVersion = 0;
   private ruleIndex?: { policy: string[][]; length: number; counts: Map<string, number> };
+  private valueIndex?: { policy: string[][]; length: number; version: number; fields: Map<number, Map<string, number[]> | undefined> };
 
   /**
    * constructor is the constructor for Assertion.
@@ -71,6 +74,37 @@ export class Assertion {
   // commitRuleCounts records counts as the rule index of the current policy.
   public commitRuleCounts(counts: Map<string, number>): void {
     this.ruleIndex = { policy: this.policy, length: this.policy.length, counts };
+    this.policyVersion++;
+  }
+
+  // policyValueIndex maps each value of the field to the positions of the rules that hold it, in policy order.
+  // It returns undefined when a rule does not hold a string in the field.
+  public policyValueIndex(field: number): Map<string, number[]> | undefined {
+    let index = this.valueIndex;
+    if (!index || index.policy !== this.policy || index.length !== this.policy.length || index.version !== this.policyVersion) {
+      index = { policy: this.policy, length: this.policy.length, version: this.policyVersion, fields: new Map() };
+      this.valueIndex = index;
+    }
+    if (index.fields.has(field)) {
+      return index.fields.get(field);
+    }
+
+    let buckets: Map<string, number[]> | undefined = new Map<string, number[]>();
+    for (let i = 0; i < this.policy.length; i++) {
+      const value = this.policy[i]?.[field];
+      if (typeof value !== 'string') {
+        buckets = undefined;
+        break;
+      }
+      const bucket = buckets.get(value);
+      if (bucket) {
+        bucket.push(i);
+      } else {
+        buckets.set(value, [i]);
+      }
+    }
+    index.fields.set(field, buckets);
+    return buckets;
   }
 
   public hasRule(rule: string[]): boolean {

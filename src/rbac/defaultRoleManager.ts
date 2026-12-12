@@ -402,6 +402,61 @@ export class DefaultRoleManager implements RoleManager {
   }
 
   /**
+   * getLinkedRoles returns name and every role that name inherits within the maximum
+   * hierarchy level, that is, exactly the names n for which hasLink(name, n, ...domain)
+   * is true. It returns undefined when a matching function is set, because hasLink then
+   * also holds for names that only match a pattern. Unlike hasLink, it changes nothing.
+   */
+  public getLinkedRoles(name: string, ...domain: string[]): string[] | undefined {
+    if (this.hasPattern || domain.length > 1) {
+      return undefined;
+    }
+    const dom = domain.length === 0 ? DEFAULT_DOMAIN : domain[0];
+
+    const domains: Roles[] = [];
+    if (!this.hasDomainPattern && !this.hasDomainHierarchy) {
+      const roles = this.allDomains.get(dom);
+      if (roles) {
+        domains.push(roles);
+      }
+    } else {
+      this.allDomains.forEach((roles, key) => {
+        if (
+          key === dom ||
+          (this.hasDomainPattern && this.domainMatchingFunc(dom, key)) ||
+          (this.domainHierarchyManager?.syncedHasLink && this.domainHierarchyManager.syncedHasLink(key, dom))
+        ) {
+          domains.push(roles);
+        }
+      });
+    }
+
+    const res = [name];
+    const seen = new Set(res);
+    let current = [name];
+    for (let level = 0; level < this.maxHierarchyLevel && current.length > 0; level++) {
+      const next: string[] = [];
+      for (const n of current) {
+        for (const roles of domains) {
+          const role = roles.get(n);
+          if (!role) {
+            continue;
+          }
+          for (const r of role.getRoles()) {
+            if (!seen.has(r)) {
+              seen.add(r);
+              res.push(r);
+              next.push(r);
+            }
+          }
+        }
+      }
+      current = next;
+    }
+    return res;
+  }
+
+  /**
    * getUsers gets the users that inherits a subject.
    * domain is an unreferenced parameter here, may be used in other implementations.
    */

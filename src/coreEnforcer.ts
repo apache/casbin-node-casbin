@@ -44,10 +44,20 @@ import {
 import { getLogger, logPrint } from './log';
 import { MatchingFunc } from './rbac';
 import { FileSystem, getDefaultFileSystem } from './persist';
+import { EffectExpress } from './constants';
+import { analyzeMatcherIndex, MatcherIndexTerm, minIndexedPolicySize } from './matcherIndex';
 
 type Matcher = ((context: any) => Promise<any>) | ((context: any) => any);
 
 type EnforceResult = Generator<(boolean | [boolean, string[]]) | Promise<boolean | [boolean, string[]]>>;
+
+const indexedEffects = new Set<string>([
+  EffectExpress.ALLOW,
+  EffectExpress.DENY,
+  EffectExpress.ALLOW_AND_DENY,
+  EffectExpress.PRIORITY,
+  EffectExpress.SUBJECT_PRIORITY,
+]);
 
 /**
  * CoreEnforcer defines the core functionality of an enforcer.
@@ -58,6 +68,9 @@ export class CoreEnforcer {
   protected fm: FunctionMap = FunctionMap.loadFunctionMap();
   protected eft: Effector = new DefaultEffector();
   private matcherMap: Map<string, Matcher> = new Map();
+  private matcherIndexPlans: Map<string, MatcherIndexTerm[] | undefined> = new Map();
+  private matcherIndexModel: Model | undefined;
+  private disableMatcherIndex = false;
   private defaultEnforceContext: EnforceContext = new EnforceContext('r', 'p', 'e', 'm');
 
   protected adapter: UpdatableAdapter | FilteredAdapter | Adapter | BatchAdapter;
@@ -318,6 +331,7 @@ export class CoreEnforcer {
           policy.sort((a, b) => {
             return parseInt(a[priorityIndex], 10) - parseInt(b[priorityIndex], 10);
           });
+          value.policyVersion++;
         }
       }
     });
@@ -525,6 +539,133 @@ export class CoreEnforcer {
     this.bumpPolicyVersion();
   }
 
+  // matcherIndexCandidates returns, in policy order, the rules that the matcher can match for this request.
+  // It returns undefined when every rule has to be evaluated.
+  private matcherIndexCandidates(
+    expString: string,
+    effectExpr: string,
+    enforceContext: EnforceContext,
+    rvals: any[]
+  ): string[][] | undefined {
+    const { rType, pType } = enforceContext;
+    const p = this.model.model.get('p')?.get(pType);
+    const rTokens = this.model.model.get('r')?.get(rType)?.tokens;
+    if (
+      this.disableMatcherIndex ||
+      !p ||
+      !rTokens ||
+      p.policy.length < minIndexedPolicySize ||
+      rTokens.length !== rvals.length ||
+      !indexedEffects.has(effectExpr) ||
+      Object.getPrototypeOf(this.eft) !== DefaultEffector.prototype ||
+      !expString.includes(`${pType}_`)
+    ) {
+      return undefined;
+    }
+
+    const terms = this.getMatcherIndexPlan(expString, rType, pType);
+    if (!terms) {
+      return undefined;
+    }
+
+    const requestValue = (i: number): any => {
+      if (!this.acceptJsonRequest) {
+        return rvals[i];
+      }
+      try {
+        return JSON.parse(rvals[i]);
+      } catch {
+        return rvals[i];
+      }
+    };
+
+    let best: { buckets: Map<string, number[]>; names: string[]; count: number } | undefined;
+    for (const term of terms) {
+      // A term that is not checked here may hold for rules outside its candidates or fail on them,
+      // so the terms after it are not used either.
+      if (rTokens[term.requestIndex] !== term.requestToken || p.tokens[term.policyIndex] !== term.policyToken) {
+        break;
+      }
+      const name = requestValue(term.requestIndex);
+      if (typeof name !== 'string') {
+        break;
+      }
+
+      let names: string[] | undefined = [name];
+      if (term.gName) {
+        const g = this.model.model.get('g')?.get(term.gName);
+        if (!g) {
+          break;
+        }
+        let domain = term.domainLiteral;
+        if (term.domainIndex !== -1) {
+          if (rTokens[term.domainIndex] !== term.domainToken) {
+            break;
+          }
+          domain = requestValue(term.domainIndex);
+          if (typeof domain !== 'string') {
+            break;
+          }
+        }
+        const rm = g.rm;
+        if (rm) {
+          if (
+            !(rm instanceof DefaultRoleManager) ||
+            rm.hasLink !== DefaultRoleManager.prototype.hasLink ||
+            rm.syncedHasLink !== DefaultRoleManager.prototype.syncedHasLink
+          ) {
+            break;
+          }
+          names = term.hasDomain ? rm.getLinkedRoles(name, domain) : rm.getLinkedRoles(name);
+        }
+      }
+
+      const buckets = names && p.policyValueIndex(term.policyIndex);
+      if (!names || !buckets) {
+        continue;
+      }
+      let count = 0;
+      for (const n of names) {
+        count += buckets.get(n)?.length ?? 0;
+      }
+      if (!best || count < best.count) {
+        best = { buckets, names, count };
+      }
+      if (count === 0) {
+        break;
+      }
+    }
+
+    if (!best) {
+      return undefined;
+    }
+    const lists: number[][] = [];
+    for (const n of best.names) {
+      const list = best.buckets.get(n);
+      if (list) {
+        lists.push(list);
+      }
+    }
+    const positions = lists.length === 1 ? lists[0] : ([] as number[]).concat(...lists).sort((a, b) => a - b);
+    return positions.map((i) => p.policy[i]);
+  }
+
+  private getMatcherIndexPlan(expString: string, rType: string, pType: string): MatcherIndexTerm[] | undefined {
+    if (this.matcherIndexModel !== this.model || this.matcherIndexPlans.size >= 1000) {
+      this.matcherIndexPlans.clear();
+      this.matcherIndexModel = this.model;
+    }
+    const key = `${rType}\u0000${pType}\u0000${expString}`;
+    if (this.matcherIndexPlans.has(key)) {
+      return this.matcherIndexPlans.get(key);
+    }
+    const rTokens = this.model.model.get('r')?.get(rType)?.tokens ?? [];
+    const pTokens = this.model.model.get('p')?.get(pType)?.tokens ?? [];
+    const terms = analyzeMatcherIndex(expString, rTokens, pTokens, (name) => this.model.model.get('g')?.has(name) ?? false);
+    this.matcherIndexPlans.set(key, terms);
+    return terms;
+  }
+
   private *privateEnforce(
     asyncCompile = true,
     explain = false,
@@ -571,7 +712,8 @@ export class CoreEnforcer {
     let expression: Matcher | undefined = undefined;
 
     const p = this.model.model.get('p')?.get(enforceContext.pType);
-    const policy = p?.policy ? [...p.policy] : [];
+    const candidates = HasEval ? undefined : this.matcherIndexCandidates(expString, effectExpr, enforceContext, rvals);
+    const policy = candidates ?? (p?.policy ? [...p.policy] : []);
     const policyLen = policy.length;
 
     const rTokens = this.model.model.get('r')?.get(enforceContext.rType)?.tokens;
@@ -579,7 +721,14 @@ export class CoreEnforcer {
 
     const effectStream = this.eft.newStream(effectExpr);
 
-    if (policyLen && policyLen !== 0 && expString.includes(`${enforceContext.pType}_`)) {
+    if (candidates || (policyLen && policyLen !== 0 && expString.includes(`${enforceContext.pType}_`))) {
+      if (candidates) {
+        // The rules left out cannot match, so the effector decides as if the candidates were the whole policy.
+        expression = this.getExpression(asyncCompile, expString);
+        if (policyLen === 0) {
+          effectStream.pushEffect(Effect.Indeterminate);
+        }
+      }
       for (let i = 0; i < policyLen; i++) {
         const parameters: { [key: string]: any } = {};
 
