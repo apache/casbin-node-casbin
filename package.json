@@ -24,7 +24,8 @@
     "fmt": "eslint . --ext .js,.ts --fix",
     "commit": "git-cz",
     "clean": "rimraf lib",
-    "coverage": "jest --coverage"
+    "coverage": "jest --coverage",
+    "benchmark": "tsc -p benchmark && node lib/benchmark/benchmark/model.js"
   },
   "devDependencies": {
     "@types/jest": "^26.0.20",
