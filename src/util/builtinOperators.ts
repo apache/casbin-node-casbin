@@ -321,9 +321,9 @@ function globMatch(string: string, pattern: string): boolean {
   // "/admin/panel/*". Keep the trailing-slash rules aligned with doublestar.
   if (string.endsWith('/') && !pattern.endsWith('/')) {
     if (pattern.endsWith('/*')) {
-      return minimatch(string.slice(0, -1), pattern.slice(0, -2));
+      return globMatch(string.slice(0, -1), pattern.slice(0, -2));
     }
-    if (!pattern.endsWith('/**')) {
+    if (pattern !== '**' && !pattern.endsWith('/**')) {
       return false;
     }
   }

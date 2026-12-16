@@ -352,6 +352,8 @@ test('test globMatch', () => {
   expect(util.globMatch('/foo/', '*/foo')).toEqual(false);
   expect(util.globMatch('/foo/', '/foo*')).toEqual(false);
   expect(util.globMatch('a/', 'a')).toEqual(false);
+  expect(util.globMatch('/foo/bar/', '**')).toEqual(true);
+  expect(util.globMatch('/admin/panel//', '/admin/panel/*')).toEqual(false);
 });
 
 test('test hasEval', () => {
