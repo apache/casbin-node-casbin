@@ -315,6 +315,18 @@ function globMatch(string: string, pattern: string): boolean {
   if (pattern[0] === '*' && pattern[1] === '/') {
     pattern = pattern.substring(1);
   }
+  // minimatch ignores a trailing slash on the string unless the pattern has
+  // one. casbin-go uses doublestar, where a trailing slash is an empty path
+  // element: "/admin/panel/" does not match "/admin/panel", but it matches
+  // "/admin/panel/*". Keep the trailing-slash rules aligned with doublestar.
+  if (string.endsWith('/') && !pattern.endsWith('/')) {
+    if (pattern.endsWith('/*')) {
+      return minimatch(string.slice(0, -1), pattern.slice(0, -2));
+    }
+    if (!pattern.endsWith('/**')) {
+      return false;
+    }
+  }
   return minimatch(string, pattern);
 }
 

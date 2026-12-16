@@ -341,6 +341,17 @@ test('test globMatch', () => {
   expect(util.globMatch('/prefix/subprefix/foobar', '*/foo/*')).toEqual(false);
 
   expect(util.globMatch('a.conf', '*.conf')).toEqual(true);
+
+  // A trailing slash is an empty path element in casbin-go's doublestar matcher.
+  expect(util.globMatch('/admin/panel/', '/admin/panel')).toEqual(false);
+  expect(util.globMatch('/admin/panel', '/admin/panel/')).toEqual(false);
+  expect(util.globMatch('/admin/panel/', '/admin/panel/')).toEqual(true);
+  expect(util.globMatch('/admin/panel//', '/admin/panel')).toEqual(false);
+  expect(util.globMatch('/foo/', '/foo/*')).toEqual(true);
+  expect(util.globMatch('/foo/bar/', '/foo/*')).toEqual(false);
+  expect(util.globMatch('/foo/', '*/foo')).toEqual(false);
+  expect(util.globMatch('/foo/', '/foo*')).toEqual(false);
+  expect(util.globMatch('a/', 'a')).toEqual(false);
 });
 
 test('test hasEval', () => {

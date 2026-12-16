@@ -1065,3 +1065,19 @@ test('test invalid pattern in policy', async () => {
   testEnforceSync(e2, 'alice', '/book/1', 'GET', true);
   expect(await e2.getNamedImplicitRolesForUser('g2', '/book/(1')).toContain('book_group');
 });
+
+test('test globMatch trailing slash does not match a policy path without one', async () => {
+  const m = newModel(`[request_definition]
+r = sub, obj, act
+[policy_definition]
+p = sub, obj, act
+[policy_effect]
+e = some(where (p.eft == allow))
+[matchers]
+m = r.sub == p.sub && globMatch(r.obj, p.obj) && r.act == p.act
+`);
+  const e = await newEnforcer(m);
+  await e.addPolicy('alice', '/admin/panel', 'read');
+  await testEnforce(e, 'alice', '/admin/panel', 'read', true);
+  await testEnforce(e, 'alice', '/admin/panel/', 'read', false);
+});
