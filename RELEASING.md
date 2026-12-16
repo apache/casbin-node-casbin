@@ -29,7 +29,7 @@ Every distribution includes LICENSE, NOTICE and DISCLAIMER. Existing GitHub asse
 
 ## Registry identity migration
 
-The adopted registry name is `apache-casbin`. Historical package versions remain untouched. Confirm administration of this exact new name before publishing; old-package credentials are not sufficient evidence. Preserve existing version lineage in the engineering candidate; project review adopts the final version. Do not publish placeholders, RCs or snapshots to reserve a name.
+Publish to the existing `casbin` package on npm. Confirm that the project can administer this package before publishing. Preserve existing versions and publish only the approved release. Do not upload placeholders, RCs or snapshots.
 
 ## Tests and conformance fixtures
 

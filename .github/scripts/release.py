@@ -31,7 +31,7 @@ from pathlib import Path
 
 PROJECT = "casbin-node-casbin"
 COMPONENT = "node-casbin"
-EXPECTED_PACKAGE = "apache-casbin"
+EXPECTED_PACKAGE = "casbin"
 MANIFEST = "package.json"
 ASF_BASE = "https://downloads.apache.org/incubator/casbin"
 
