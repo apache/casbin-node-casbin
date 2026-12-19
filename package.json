@@ -1,6 +1,6 @@
 {
-  "name": "apache-casbin",
-  "version": "5.52.0",
+  "name": "casbin",
+  "version": "5.52.1",
   "description": "Apache Casbin (Incubating): An authorization library that supports access control models like ACL, RBAC, ABAC in Node.JS",
   "main": "lib/cjs/index.js",
   "typings": "lib/cjs/index.d.ts",
