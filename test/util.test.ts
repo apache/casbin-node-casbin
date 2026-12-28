@@ -214,7 +214,22 @@ test('test ipMatchFunc - IPv4-mapped IPv6 address in an IPv4 CIDR', () => {
   expect(util.ipMatchFunc('2001:db8::c0a8:27b', '192.168.2.0/24')).toEqual(false);
   expect(util.ipMatchFunc('::1:ffff:c0a8:27b', '192.168.2.0/24')).toEqual(false);
   // An overflowed octet must not sneak in through the mapped form
-  expect(util.ipMatchFunc('::ffff:448.168.2.10', '192.168.2.0/24')).toEqual(false);
+  expect(() => util.ipMatchFunc('::ffff:448.168.2.10', '192.168.2.0/24')).toThrow(Error);
+});
+
+test('test ipMatchFunc - malformed IPv6 addresses are rejected', () => {
+  // An embedded IPv4 part must be a valid IPv4 address, not wrap modulo 256:
+  // ::ffff:999.1.1.1 used to be read as ::ffff:231.1.1.1.
+  expect(() => util.ipMatchFunc('::ffff:999.1.1.1', '::ffff:231.1.1.1')).toThrow(Error);
+  expect(() => util.ipMatchFunc('::ffff:256.0.0.1', '::ffff:0.0.0.1')).toThrow(Error);
+  // At most one "::" compression, and groups are at most four hex digits.
+  expect(() => util.ipMatchFunc('1::2::3', '1::2')).toThrow(Error);
+  expect(() => util.ipMatchFunc('12345::1', '2345::1')).toThrow(Error);
+  expect(() => util.ipMatchFunc('1:2:3:4:5:6:7:8:9', '1:2:3:4:5:6:7:8')).toThrow(Error);
+  expect(() => util.ipMatchFunc('1:2:3:4:5:6:7', '1:2:3:4:5:6:7:0')).toThrow(Error);
+  // Valid forms keep working.
+  expect(util.ipMatchFunc('2001:db8::1', '2001:db8:0:0:0:0:0:1')).toEqual(true);
+  expect(util.ipMatchFunc('::ffff:192.168.2.123', '::ffff:c0a8:27b')).toEqual(true);
 });
 
 // CVE fix: garbage input like "abc" must be rejected, not silently match IPv6 policies.

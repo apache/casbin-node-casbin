@@ -29,7 +29,47 @@
 import { Buffer } from 'buffer';
 
 const ipv4Regex = /^(25[0-5]|2[0-4]\d|1\d\d|\d?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|\d?\d)){3}$/;
-const ipv6Regex = /^(::)?(((\d{1,3}\.){3}(\d{1,3}){1})?([0-9a-f]){0,4}:{0,2}){1,8}(::)?$/i;
+const ipv6GroupRegex = /^[0-9a-f]{1,4}$/i;
+
+// Strict IPv6 validation: at most one "::" compression, each group is one to
+// four hex digits, an embedded trailing IPv4 part must itself be valid, and
+// the address expands to exactly eight groups. A permissive pattern here let
+// malformed addresses such as "::ffff:999.1.1.1" or "1::2::3" through, and
+// toBuffer then silently wrapped or truncated them into a different address.
+function isV6Format(ip: string): boolean {
+  if (!ip.includes(':')) {
+    return false;
+  }
+  const halves = ip.split('::');
+  if (halves.length > 2) {
+    return false;
+  }
+  const compressed = halves.length === 2;
+  let groups = 0;
+  for (const half of halves) {
+    if (half === '') {
+      continue;
+    }
+    const parts = half.split(':');
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      if (part.includes('.')) {
+        // An embedded IPv4 address is only allowed as the final part and
+        // stands for two groups.
+        if (half !== halves[halves.length - 1] || i !== parts.length - 1 || !ipv4Regex.test(part)) {
+          return false;
+        }
+        groups += 2;
+      } else if (!ipv6GroupRegex.test(part)) {
+        return false;
+      } else {
+        groups += 1;
+      }
+    }
+  }
+  // "::" must stand for at least one group of zeros.
+  return compressed ? groups < 8 : groups === 8;
+}
 
 export const ip = {
   toBuffer: function (ip: string, buff?: Buffer, offset?: number): Buffer {
@@ -131,7 +171,7 @@ export const ip = {
   },
 
   isV6Format: function (ip: string): boolean {
-    return ip.includes(':') && ipv6Regex.test(ip);
+    return isV6Format(ip);
   },
 
   fromPrefixLen: function (prefixlen: number, family?: string): string {
