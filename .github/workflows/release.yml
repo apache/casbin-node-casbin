@@ -126,7 +126,7 @@ jobs:
         if: steps.meta.outputs.is_rc == 'false'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish npm-package/*.tgz --access public
+        run: npm publish ./npm-package/*.tgz --access public
 
       - name: Write release notes
         env:
