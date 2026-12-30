@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { getLogger, logPrint, Util as util } from '../src';
+import { DefaultRoleManager, getLogger, logPrint, newEnforcer, newModelFromString, Util as util } from '../src';
 import { ip } from '../src/util/ip';
 import { compile } from '@casbin/expression-eval';
 
@@ -441,4 +441,72 @@ test('test setEquals does not sort its arguments', () => {
   expect(util.setEquals(a, b)).toEqual(true);
   expect(a).toEqual(['b', 'a']);
   expect(util.setEquals(['b', 'c'], b)).toEqual(false);
+});
+
+test('generateGFunction and generateSyncedGFunction do not collide on comma arguments and cache false', async () => {
+  const rm = new DefaultRoleManager(10);
+  await rm.addLink('a,b', 'c');
+  await rm.addLink('alice', 'roleA', 'dom1,dom2');
+
+  let asyncCalls = 0;
+  let syncCalls = 0;
+  const origHasLink = rm.hasLink.bind(rm);
+  const origSyncedHasLink = rm.syncedHasLink.bind(rm);
+  rm.hasLink = async (...args: [string, string, ...string[]]) => {
+    asyncCalls++;
+    return origHasLink(...args);
+  };
+  rm.syncedHasLink = (...args: [string, string, ...string[]]) => {
+    syncCalls++;
+    return origSyncedHasLink(...args);
+  };
+
+  const gAsync = util.generateGFunction(rm);
+  expect(await gAsync('a,b', 'c')).toBe(true);
+  // Before fix: ['a', 'b,c'].toString() === ['a,b', 'c'].toString() === 'a,b,c' -> false allow!
+  expect(await gAsync('a', 'b,c')).toBe(false);
+  expect(await gAsync('alice', 'roleA', 'dom1,dom2')).toBe(true);
+  expect(await gAsync('alice', 'roleA,dom1', 'dom2')).toBe(false);
+  // Repeated false lookup must hit memoization cache
+  const callsAfterFalse = asyncCalls;
+  expect(await gAsync('a', 'b,c')).toBe(false);
+  expect(asyncCalls).toBe(callsAfterFalse);
+
+  const gSync = util.generateSyncedGFunction(rm);
+  expect(gSync('a,b', 'c')).toBe(true);
+  expect(gSync('a', 'b,c')).toBe(false);
+  expect(gSync('alice', 'roleA', 'dom1,dom2')).toBe(true);
+  expect(gSync('alice', 'roleA,dom1', 'dom2')).toBe(false);
+  const syncCallsAfterFalse = syncCalls;
+  expect(gSync('a', 'b,c')).toBe(false);
+  expect(syncCalls).toBe(syncCallsAfterFalse);
+});
+
+test('enforce and enforceSync do not allow cross-domain RBAC bypass via comma cache-key collision', async () => {
+  const model = newModelFromString(`
+[request_definition]
+r = sub, dom, obj, act
+
+[policy_definition]
+p = sub, dom, obj, act
+
+[role_definition]
+g = _, _, _
+
+[policy_effect]
+e = some(where (p.eft == allow))
+
+[matchers]
+m = g(r.sub, p.sub, p.dom) && r.obj == p.obj && r.act == p.act
+`);
+  const e = await newEnforcer(model);
+  await e.addGroupingPolicy('alice', 'roleA', 'dom1,dom2');
+  await e.addPolicy('roleA', 'dom1,dom2', '/public', 'read');
+  await e.addPolicy('roleA,dom1', 'dom2', '/secret', 'read');
+
+  // alice has roleA in 'dom1,dom2' (/public), NOT 'roleA,dom1' in 'dom2' (/secret)
+  expect(await e.enforce('alice', 'dom2', '/secret', 'read')).toBe(false);
+  expect(e.enforceSync('alice', 'dom2', '/secret', 'read')).toBe(false);
+  expect(await e.enforce('alice', 'dom1,dom2', '/public', 'read')).toBe(true);
+  expect(e.enforceSync('alice', 'dom1,dom2', '/public', 'read')).toBe(true);
 });
