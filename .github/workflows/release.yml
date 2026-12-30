@@ -115,7 +115,8 @@ jobs:
           set -euo pipefail
           cd "dist-release/source/$NAME"
           yarn install --frozen-lockfile --ignore-scripts
-          yarn lint
+          # Use the approved source's config without inheriting the outer checkout's .eslintrc.
+          yarn lint --no-eslintrc --config .eslintrc
           yarn test --runInBand
           yarn build
           mkdir -p "$GITHUB_WORKSPACE/npm-package"
@@ -125,7 +126,7 @@ jobs:
         if: steps.meta.outputs.is_rc == 'false'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish npm-package/*.tgz --access public
+        run: npm publish ./npm-package/*.tgz --access public
 
       - name: Write release notes
         env:
